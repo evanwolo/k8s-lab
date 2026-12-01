@@ -1,0 +1,22 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-backend-to-vault-db
+  namespace: shop
+spec:
+  podSelector:
+    matchLabels:
+      # TODO 1: Which Pod are we protecting? (Hint: check app.yaml labels)
+      app: <TARGET_LABEL>
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              # TODO 2: Which Pod should be allowed to connect?
+              app: <SOURCE_LABEL>
+      ports:
+        - protocol: TCP
+          # TODO 3: Fix the port! What port does vault-db listen on?
+          port: 8080
