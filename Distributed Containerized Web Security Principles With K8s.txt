@@ -1,0 +1,64 @@
+Distributed Containerized Web Security Principles
+Evan Wologodzew
+
+Docker is not a Hypervisor
+
+A container is not a virtual machine or nested operating system.
+A container is an ordinary Linux process running directly on the host Linux kernel.
+A container process is wrapped in a set of kernel-enforced boundaries, not a virtualized subsystem.
+
+Containers
+A container automates the configuration of four Linux kernel subsystems:
+namespaces
+cgroups
+union filesystems
+security modules
+This essentially tricks a simple Linux process into believing it owns an entire machine.
+
+Namespaces
+Linux namespaces partition global kernel resources so that processes can only see the resources scoped to their own namespace.
+When a container starts, the low-level runtime (runc) invokes the clone() syscall with namespace flags to launch the process inside isolated namespace instances.
+For example, the CLONE_NEWNET flag isolates network stack resources so that a container gets its own loopback interface, virtual Ethernet device, IP address, routing table, and iptables rules.
+(inspectable on the host under /proc/PID/ns/)
+
+Control Groups
+Namespaces only isolate visibility of resources, not access to hardware.
+Control groups (cgroups) solve this by metering and capping resource usage at the kernel scheduler and memory-manager levels.
+Modern Linux systems use cgroups v2, exposed as a virtual filesystem under /sys/fs/cgroup/. When you pass flags like --memory="512m" or --cpus="1.5" to docker run, Docker (via containerd/runc) creates a directory for that container in the cgroup hierarchy, writes the limits to kernel control files (such as memory.max and cpu.max), and registers the container's PID in cgroup.procs.
+CPU: Enforced via kernel CPU scheduler bandwidth control (cpu.max), throttling the process once it exceeds its time quota per period.
+Memory: Enforced by the kernel memory controller                                                                                                                                                                                                                                                                                                                                                ; if the container exceeds memory.max, the kernel triggers the OOM killer specifically against processes inside that cgroup.
+PIDs: Caps the maximum number of processes/threads (pids.max) to prevent fork bombs from exhausting the host's process table.
+I/O: Throttles read/write throughput (bytes/sec or IOPS) to specific block devices (io.max).
+
+Union Filesystems (OverlayFS)
+A Docker image is a stack of immutable filesystem layers (essentially tarballs of directory diffs).
+To turn those layers into a writable root filesystem without duplicating data for every container, Docker uses OverlayFS, a kernel-level union filesystem.
+OverlayFS merges multiple directories into a single unified view:
+lowerdir (read-only): Multiple containers running the same image share these exact files on disk and in the page cache.
+upperdir (read-write): A thin, empty directory created specifically for one running container.
+merged: Combined directory tree that the container sees.
+OverlayFS operates on copy-on-write (CoW). Reading a file pulls it straight from lowerdir. Modifying an existing file copies it up into upperdir first and applies the edit there, leaving the underlying image untouched. Deleting a file writes a special whiteout marker in upperdir that hides the file in the merged view.
+Once mounted, the container runtime executes the pivot_root syscall to make the merged directory the container's new /.
+
+Kernel Security
+Because all containers share the same host kernel, a kernel bug or overly permissive container can lead to a host breakout.
+Container runtimes layer three additional Linux kernel security mechanisms on top of namespaces and cgroups:
+Linux Capabilities: Linux breaks traditional root privileges into ~40 discrete capabilities. By default, Docker drops dangerous ones—such as CAP_SYS_ADMIN (mounting filesystems, loading kernel modules) and CAP_SYS_TIME (changing the system clock)—even if the container runs as UID 0.
+Seccomp-BPF: A kernel firewall for system calls. Docker applies a default profile that blocks roughly 44 of the 300+ Linux syscalls (like reboot, kexec_load, and swapon), returning EPERM if a container attempts them.
+LSMs (AppArmor / SELinux): Mandatory Access Control frameworks that enforce fine-grained rules on what files, sockets, and /proc or /sys paths a container process can touch.
+
+Container Runtime
+Any compatible container runtime can instantiate a container independently of Docker.
+The Open Container Initiative (OCI) defines standardized specifications for container images and container execution.
+OCI-compliant container runtimes (such as runc, crun, containerd, and CRI-O) handle container execution, while higher-level engines like Docker and Podman build on top of them (and tools like Docker Compose orchestrate multiple containers via the engine API).
+
+Docker Runtime Architecture
+Docker delegates kernel responsibilities through a layered stack:
+Docker CLI
+Translates commands into REST API requests over /var/run/docker.sock.
+dockerd
+Manages images, networks, volumes, and API routing.
+containerd
+Manages the container lifecycle (pulling images, setting up OverlayFS mounts) and spawns a containerd-shim process for each container.
+runc
+Low-level OCI runtime that performs the Linux syscalls (clone(), pivot_root(), cgroup/seccomp setup) to start the container, then exits.
