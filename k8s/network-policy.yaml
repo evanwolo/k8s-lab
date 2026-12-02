@@ -1,19 +1,17 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: allow-backend-to-vault-db
-  namespace: shop
+  name: protect-postgres
 spec:
   podSelector:
     matchLabels:
-      app: vault-db
-  policyTypes:
-    - Ingress
+      app: postgres
+  policyTypes: [Ingress]
   ingress:
     - from:
         - podSelector:
             matchLabels:
-              app: backend
+              app: web
       ports:
         - protocol: TCP
-          port: 80
+          port: 5432

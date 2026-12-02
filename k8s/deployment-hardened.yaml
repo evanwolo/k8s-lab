@@ -1,0 +1,24 @@
+﻿# Strategic merge patch: adds restrictions without duplicating the Deployment.
+spec:
+  template:
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: web
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi

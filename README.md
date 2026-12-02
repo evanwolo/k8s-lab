@@ -1,96 +1,11 @@
-### Windows:
+﻿# Kubernetes security lab
 
-1. **Enable WSL 2:**
-   - Open **PowerShell as Administrator**
-   - Run:
-     ```powershell
-     wsl --install
-     ```
-   - **Restart your computer** before continuing.
+Students and instructors follow the same [runbook](./RUNBOOK.md) to explore containers, Kubernetes reconciliation and networking, persistent PostgreSQL storage, workload hardening, and enforced NetworkPolicy.
 
-2. **Install Docker Desktop:**
-   - Download and run installer from https://www.docker.com/products/docker-desktop/
-   - During setup, keep **"Use WSL 2 instead of Hyper-V"** checked.
-   - Restart, then launch **Docker Desktop** (you do not need to create a Docker account)
+Use Bash on Linux, macOS, or Windows through WSL2, with a local Docker Linux engine. The runbook includes installation, prerequisites, checkpoints, discussion prompts, troubleshooting, and scoped cleanup. VS Code/Runme is optional; Windows notebook execution must run in WSL.
 
-3. **Install VS Code, Git, `kind`, and `kubectl`:**
-   - Open a **PowerShell** window and run:
-     ```powershell
-     winget install Microsoft.VisualStudioCode
-     winget install Git.Git
-     winget install Kubernetes.kind
-     winget install Kubernetes.kubectl
-     ```
-   - Close and reopen PowerShell after installation so Windows reloads `PATH`.
+Start with section 0, then run the numbered cells individually. [lab.sh](./lab.sh) prepares a pinned kind/Calico cluster and keeps Kubernetes commands in an isolated kubeconfig. The two web patch files extend the baseline instead of duplicating complete Deployments; follow the sequence rather than applying the whole [k8s/](./k8s) directory.
 
-### macOS (Apple Silicon & Intel)
+To rehearse on a clean lab, run `bash tests/runbook.sh`. This executes the actual Bash cells from the runbook and stops at failures; it leaves the final state for inspection. Cleanup is a separate, explicit `bash lab.sh cleanup` command and deletes the lab's database data.
 
-1. **Install Docker Desktop:**
-   - Download the matching installer (**Apple Chip** or **Intel Chip**) from https://www.docker.com/products/docker-desktop/
-   - Drag Docker to `Applications`, launch it, grant permissions, and skip account sign-in if you do not have one.
-   - Open Docker Desktop **Settings -> Resources** and confirm **Memory limit** is at least **4 GB**
-   - 
-2. **Install VS Code:**
-   - Download from https://code.visualstudio.com/ and drag it to `Applications`.
-
-3. **Install Homebrew:**
-   - Open **Terminal** (`Cmd + Space`, type `Terminal`) and run:
-     ```bash
-     /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-     ```
-     
-4. **Install Git, `kind`, and `kubectl`:**
-   ```bash
-   brew install git kind kubectl
-   ```
-
----
-
-## 2: Clone the Starter Repo & Pull Images
-
-Run these commands in **PowerShell** (Windows) or **Terminal** (macOS):
-
-```bash
-git clone https://github.com/evanwolo/k8s-lab.git | git@github.com:evanwolo/k8s-lab.git
-cd k8s-sec-lab
-
-docker pull kindest/node:v1.31.0
-docker pull nginx:1.27-alpine
-docker pull busybox:1.36
-```
-
----
-
-## Step 4: Verify Everything Works
-
-### Windows
-
-```powershell
-docker info --format "Docker Running: {{.ServerVersion}}"
-kind version
-kubectl version --client
-docker images --format "{{.Repository}}:{{.Tag}}" | Select-String -Pattern "kindest/node|nginx|busybox"
-```
-
-### macOS
-
-```bash
-docker info --format "Docker Running: {{.ServerVersion}}"
-kind version
-kubectl version --client
-docker images --format "{{.Repository}}:{{.Tag}}" | grep -E "kindest/node|nginx|busybox"
-```
-
-### Expected Output
-
-Your version numbers may vary slightly
-
-```text
-Docker Running: 27.x.x
-kind v0.24.0 go1.22.x ...
-Client Version: v1.31.x
-busybox:1.36
-kindest/node:v1.31.0
-nginx:1.27-alpine
-```
----
+See [VALIDATION.md](./VALIDATION.md) for measured verification and platform limits.
