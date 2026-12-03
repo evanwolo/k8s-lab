@@ -19,7 +19,6 @@ OWNER_LABEL="io.k8s-lab.owner=security-lab"
 EXPECTED_KIND_VERSION="v0.33.0"
 NODE_IMAGE="kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed"
 APP_IMAGE="${LAB_APP_IMAGE:-security-lab:1.0}"
-FULL_MODE="${LAB_FULL:-0}"
 
 log() {
   printf '[lab] %s\n' "$*"
@@ -128,17 +127,6 @@ cmd_setup() {
   docker build -t "${APP_IMAGE}" .
   "${KIND_BIN}" load docker-image "${APP_IMAGE}" --name "${CLUSTER_NAME}"
 
-  if [ "${FULL_MODE}" = "1" ]; then
-    log "Full mode enabled: loading extra images and starting probe Pods..."
-    docker pull postgres:16
-    docker pull busybox:1.36
-    "${KIND_BIN}" load docker-image postgres:16 busybox:1.36 --name "${CLUSTER_NAME}"
-
-    k run lab-client --image=busybox:1.36 --restart=Never --dry-run=client -o yaml -- sleep infinity | k apply -f -
-    k run lab-probe --image="${APP_IMAGE}" --restart=Never --dry-run=client -o yaml -- sleep infinity | k apply -f -
-    k wait --for=condition=Ready pod/lab-client pod/lab-probe --timeout=120s
-  fi
-
   log "Setup complete. Cluster '${CLUSTER_NAME}' is ready."
 }
 
@@ -218,7 +206,7 @@ usage() {
 Usage: bash lab.sh <command> [args...]
 
 Commands:
-  setup [--full]    Run preflight checks, boot kind cluster, and load images
+  setup             Run preflight checks, boot kind cluster, and load images
   wait             Wait for background setup to finish
   kubectl [args]    Run pinned kubectl against .lab/kubeconfig
   reset-container  Remove a named lab-owned demo container before rerunning its cell
@@ -230,9 +218,6 @@ EOF
 case "${1:-}" in
   setup)
     shift
-    if [ "${1:-}" = "--full" ]; then
-      FULL_MODE="1"
-    fi
     mkdir -p "${LAB_DIR}"
     printf 'starting\n' > "${SETUP_STATUS_FILE}"
     trap 'printf "failed\n" > "${SETUP_STATUS_FILE}"' EXIT

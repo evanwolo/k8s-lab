@@ -17,7 +17,9 @@ Run the cells from this repository's directory. Container demo cells recreate th
 **0.1: Install tools and pull images**
 
 ```bash {"name":"preflight"}
+# Stop on errors, unset variables, or failed pipeline commands.
 set -euo pipefail
+# Select binaries that match the host operating system and architecture.
 os=$(uname -s | tr '[:upper:]' '[:lower:]')
 case "$(uname -m)" in
   x86_64) arch=amd64 ;;
@@ -25,10 +27,12 @@ case "$(uname -m)" in
   *) echo 'Unsupported architecture'; exit 1 ;;
 esac
 mkdir -p .lab/bin
+# Download pinned tools and their published checksums into the lab directory.
 curl -fL "https://kind.sigs.k8s.io/dl/v0.33.0/kind-$os-$arch" -o .lab/bin/kind
 curl -fL "https://kind.sigs.k8s.io/dl/v0.33.0/kind-$os-$arch.sha256sum" -o .lab/bin/kind.sha256
 curl -fL "https://dl.k8s.io/release/v1.36.4/bin/$os/$arch/kubectl" -o .lab/bin/kubectl
 curl -fL "https://dl.k8s.io/release/v1.36.4/bin/$os/$arch/kubectl.sha256" -o .lab/bin/kubectl.sha256
+# Verify each download before making it executable.
 for tool in kind kubectl; do
   expected=$(awk '{print $1}' ".lab/bin/$tool.sha256")
   if command -v sha256sum >/dev/null; then
@@ -39,6 +43,7 @@ for tool in kind kubectl; do
   test "$actual" = "$expected" || { echo "Checksum failed: $tool"; exit 1; }
   chmod +x ".lab/bin/$tool"
 done
+# Cache images so the live demos do not need to pull them.
 docker pull alpine:3.21
 docker pull nginx:alpine
 echo "Pre-flight ready."
@@ -101,12 +106,15 @@ Linux namespaces partition global kernel resources so processes can only see res
 
 ```bash {"name":"namespaces"}
 set -euo pipefail
+# Replace any lab-owned container from an earlier run.
 bash lab.sh reset-container security-lab-demo
 docker run -d --name security-lab-demo --label io.k8s-lab.owner=security-lab alpine:3.21 sleep infinity
+# Compare the shared kernel and container userspace, then inspect process IDs.
 docker exec security-lab-demo uname -a
 docker exec security-lab-demo cat /etc/os-release
 docker exec security-lab-demo ps
 docker top security-lab-demo
+# Compare namespace identifiers after joining the first container's network.
 docker exec security-lab-demo ls -l /proc/1/ns/net
 docker run --rm --network container:security-lab-demo alpine:3.21 ls -l /proc/self/ns/net
 ```
@@ -139,7 +147,9 @@ Namespaces isolate *visibility* of resources, not *access to hardware*. Control 
 
 ```bash {"name":"cgroups"}
 set -euo pipefail
+# Limit memory, swap, CPU time, and the number of processes.
 docker update --memory 128m --memory-swap 128m --cpus 0.5 --pids-limit 64 security-lab-demo
+# Read the resulting limits from the container's cgroup files.
 docker exec security-lab-demo sh -c '
   echo "memory.max:      $(cat /sys/fs/cgroup/memory.max)"
   echo "cpu.max:         $(cat /sys/fs/cgroup/cpu.max)"
@@ -172,8 +182,10 @@ OverlayFS operates on **copy-on-write (CoW)**: reads pull directly from `lowerdi
 
 ```bash {"name":"overlayfs"}
 set -euo pipefail
+# Change a file in this container's writable layer and list the changes.
 docker exec security-lab-demo sh -c 'echo modified > /etc/issue'
 docker diff security-lab-demo
+# A fresh container still sees the unchanged image file.
 docker run --rm alpine:3.21 cat /etc/issue
 ```
 
@@ -202,6 +214,7 @@ Because every container shares the same host kernel, a kernel vulnerability or o
 ```bash {"name":"kernel-security"}
 set -euo pipefail
 bash lab.sh reset-container security-lab-secure
+# Run as a non-root user with no capabilities and a read-only root filesystem.
 docker run -d --name security-lab-secure --label io.k8s-lab.owner=security-lab \
   --user 10001:10001 \
   --cap-drop ALL \
@@ -209,8 +222,10 @@ docker run -d --name security-lab-secure --label io.k8s-lab.owner=security-lab \
   --read-only \
   alpine:3.21 sleep infinity
 
+# Inspect the process identity and kernel security settings.
 docker exec security-lab-secure id
 docker exec security-lab-secure grep -E 'CapEff|CapBnd|Seccomp|NoNewPrivs' /proc/1/status
+# Require the write to fail specifically because the filesystem is read-only.
 if write_result=$(docker exec security-lab-secure touch /tmp/lab-test 2>&1); then
   echo 'ERROR: the root filesystem should be read-only' >&2
   exit 1
@@ -239,9 +254,11 @@ Each container's `CLONE_NEWNET` namespace starts isolated with only a loopback i
 
 ```bash {"name":"networking"}
 set -euo pipefail
+# Create the demo network and start a named HTTP server on it.
 bash lab.sh demo-network
 bash lab.sh reset-container security-lab-nginx
 docker run -d --name security-lab-nginx --label io.k8s-lab.owner=security-lab --network security-lab-net nginx:alpine
+# Resolve the server by container name and request its welcome page.
 docker run --rm --network security-lab-net alpine:3.21 wget -T 10 -qO- http://security-lab-nginx | head -n 6
 ```
 
@@ -267,6 +284,7 @@ Kubernetes does not replace Linux containers or invent new kernel isolation; it 
 
 ```bash {"name":"k8s-self-heal"}
 set -euo pipefail
+# Wait for setup and restore the baseline deployment for repeatable runs.
 bash lab.sh wait
 bash lab.sh kubectl get nodes -o wide
 bash lab.sh kubectl delete deployment web --ignore-not-found --wait=true
@@ -274,6 +292,7 @@ bash lab.sh kubectl apply -f k8s/deployment.yaml
 bash lab.sh kubectl rollout status deployment/web --timeout=180s
 bash lab.sh kubectl get pods -l app=web -o wide
 
+# Delete one Pod and wait for the Deployment to replace it.
 old_pod=$(bash lab.sh kubectl get pods -l app=web -o jsonpath='{.items[0].metadata.name}')
 bash lab.sh kubectl delete pod "$old_pod" --wait=true
 bash lab.sh kubectl wait --for=condition=Ready pod -l app=web --timeout=180s
@@ -307,13 +326,16 @@ Every hardening flag from Sections 2 and 3 maps one-to-one into Kubernetes Pod Y
 
 ```bash {"name":"k8s-hardening"}
 set -euo pipefail
+# Inspect the baseline identity, then apply the hardened configuration.
 bash lab.sh kubectl exec deploy/web -- id
 bash lab.sh kubectl patch deployment web --type=strategic --patch-file k8s/deployment-hardened.yaml
 bash lab.sh kubectl rollout status deployment/web --timeout=180s
 
+# Check the new identity, security settings, and memory limit.
 bash lab.sh kubectl exec deploy/web -- id
 bash lab.sh kubectl exec deploy/web -- grep -E 'CapEff|NoNewPrivs|Seccomp' /proc/1/status
 bash lab.sh kubectl exec deploy/web -- cat /sys/fs/cgroup/memory.max
+# Confirm that writes fail specifically because the root filesystem is read-only.
 if write_result=$(bash lab.sh kubectl exec deploy/web -- touch /tmp/lab-test 2>&1); then
   echo 'ERROR: the root filesystem should be read-only' >&2
   exit 1
@@ -340,6 +362,7 @@ printf '%s\n' "$write_result"
 
 ```bash {"name":"cleanup"}
 set -euo pipefail
+# Remove the cluster and lab-owned resources after the demo.
 bash lab.sh cleanup
 ```
 

@@ -6,6 +6,4 @@ networking:
 nodes:
   - role: control-plane
   - role: worker
-    labels:
-      lab-storage: "true"
   - role: worker
